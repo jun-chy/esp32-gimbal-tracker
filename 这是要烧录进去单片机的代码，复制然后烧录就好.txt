@@ -1,0 +1,84 @@
+#include <Arduino.h>
+
+#include <ArduinoJson.h>
+#include <ESP32Servo.h>
+#include <WiFi.h>
+#include <Network.h>
+
+String inputStr = "";
+String cmd = "";
+int val = 0;
+
+Servo servo_pin_4;
+Servo servo_pin_5;
+NetworkServer server(8080, 2);
+
+void setup() {
+  Serial.begin(115200);
+  servo_pin_4.attach(4);
+  servo_pin_5.attach(5);
+  pinMode(25, OUTPUT);
+
+
+  Serial.println("=== ESP32 Robot Controller ===");
+  pinMode(13, OUTPUT);
+  digitalWrite(13, LOW);
+  // 引脚 4 舵机已初始化
+  servo_pin_4.write(90);
+  // 引脚 5 舵机已初始化
+  servo_pin_5.write(90);
+  WiFi.mode(WIFI_AP);
+  delay(500);
+  Serial.print("AP IP: ");
+  Serial.println((WiFi.softAPIP().toString()));
+  server.begin();
+  Serial.println("TCP Server started on port 8080");
+
+    WiFi.softAP("ESP32_Robot", "12345678", 1);
+
+}
+
+void loop() {
+
+  NetworkClient client = server.accept();
+  if (client.connected()) {
+    delay(50);
+    if (client.available() > 0) {
+      inputStr = client.readStringUntil('\n');
+      Serial.print("Recv: ");
+      Serial.println(inputStr);
+      JsonDocument doc;
+      DeserializationError error = deserializeJson(doc, inputStr);
+      if (error) {
+        Serial.print(F("deserializeJson() failed: "));
+        Serial.println(error.f_str());
+        return;
+      }
+      cmd = doc["cmd"].as<String>();
+      if (cmd == "laser") {
+        val = doc["state"].as<int>();
+        if (val == 1) {
+          digitalWrite(13, HIGH);
+        } else {
+          digitalWrite(13, LOW);
+        }
+        client.println("OK");
+      } else if (cmd == "buzzer") {
+        val = doc["freq"].as<int>();
+        int durVal = (doc["duration"].as<int>());
+        tone(25,val,durVal);
+        delay(durVal);
+        client.println("OK");
+      } else if (cmd == "servo") {
+        val = doc["pan"].as<int>();
+        servo_pin_4.write(val);
+        val = doc["tilt"].as<int>();
+        servo_pin_5.write(val);
+        client.println("OK");
+      }
+    }
+    client.stop();
+  }
+  delay(10);
+
+}
